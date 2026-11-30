@@ -16,7 +16,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MAME_DIR="${MAME_DIR:-$ROOT_DIR/extern/mame}"
 # MAME names its output directory after the host toolchain. On Linux the
 # archives are linked into the VST3 shared object, so they must be PIC.
-EXTRA_MAKE_ARGS=()
+NEEDS_PIC=0
 DEFAULT_JOBS=16
 case "$(uname -s)" in
 	Darwin)
@@ -86,7 +86,22 @@ export PATH="$SHIMDIR:$PATH"
 
 # korgprophecy_build.sh recognizes --regen only as its first argument. Preserve
 # the caller's option ordering; make variable assignments remain valid after it.
-(cd "$MAME_DIR" && JOBS="${JOBS:-$DEFAULT_JOBS}" ./scripts/korgprophecy_build.sh "$@" ${EXTRA_MAKE_ARGS[@]+"${EXTRA_MAKE_ARGS[@]}"} PYTHON_EXECUTABLE="$PYBIN")
+# When PIC is needed, append -fPIC to the caller's ARCHOPTS (a make argument,
+# else the environment) instead of replacing it: make keeps only the last
+# ARCHOPTS= on its command line, and that one overrides the environment.
+MAKE_ARGS=()
+ARCHOPTS_GIVEN=0
+for arg in "$@"; do
+	if [[ "$NEEDS_PIC" == 1 && "$arg" == ARCHOPTS=* ]]; then
+		arg="$arg -fPIC"
+		ARCHOPTS_GIVEN=1
+	fi
+	MAKE_ARGS+=("$arg")
+done
+if [[ "$NEEDS_PIC" == 1 && "$ARCHOPTS_GIVEN" == 0 ]]; then
+	MAKE_ARGS+=("ARCHOPTS=${ARCHOPTS:+$ARCHOPTS }-fPIC")
+fi
+(cd "$MAME_DIR" && JOBS="${JOBS:-$DEFAULT_JOBS}" ./scripts/korgprophecy_build.sh ${MAKE_ARGS[@]+"${MAKE_ARGS[@]}"} ${EXTRA_MAKE_ARGS[@]+"${EXTRA_MAKE_ARGS[@]}"} PYTHON_EXECUTABLE="$PYBIN")
 
 # Some Linux builds (seen on aarch64) leave the archives under extern/mame/scripts/
 # and the objects under build/projects/..., not in build/linux_gcc/{bin,obj}/x64/Release
